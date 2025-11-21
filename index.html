@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Celestial Hand Tarot</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Noto+Serif+SC:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-deep: #050508;
+            --gold: #d4af37;
+            --gold-glow: rgba(212, 175, 55, 0.6);
+            --purple: #3a1c71;
+            --card-w: 60px; /* 稍微缩小适配手牌 */
+            --card-h: 96px;
+            --fan-y-offset: 30px; /* 手牌露出高度 */
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            background-color: var(--bg-deep);
+            background-image: radial-gradient(circle at 50% 30%, #1b1128 0%, #000000 90%);
+            color: #fff;
+            font-family: 'Noto Serif SC', serif;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden; /* 禁止滚动 */
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        /* === 动态星尘背景 === */
+        .stars {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-image: url("data:image/svg+xml,%3Csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.06'/%3E%3C/svg%3E");
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* === 1. 引导层 === */
+        #intro-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5, 5, 8, 0.95);
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.6s;
+        }
+
+        .intro-content { text-align: center; width: 80%; max-width: 400px; }
+        .title-logo { font-family: 'Cinzel', serif; font-size: 2.2rem; color: var(--gold); text-shadow: 0 0 15px var(--gold-glow); margin-bottom: 10px; }
+        .intro-input {
+            width: 100%; background: transparent; border: none; border-bottom: 1px solid #555;
+            color: #fff; font-size: 1.1rem; padding: 10px; text-align: center; margin: 30px 0;
+            font-family: 'Noto Serif SC', serif; outline: none; transition: 0.3s;
+        }
+        .intro-input:focus { border-color: var(--gold); }
+        .btn-gold {
+            background: linear-gradient(45deg, #111, #222); border: 1px solid var(--gold);
+            color: var(--gold); padding: 10px 30px; font-family: 'Cinzel', serif; cursor: pointer;
+            transition: all 0.3s; letter-spacing: 2px;
+        }
+        .btn-gold:hover { background: var(--gold); color: #000; box-shadow: 0 0 20px var(--gold-glow); }
+
+        /* === 2. 游戏区 === */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+        }
+
+        /* 顶部状态条 */
+        .hud {
+            height: 40px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-top: 10px;
+        }
+        .status-pill {
+            background: rgba(20, 20, 30, 0.6); border: 1px solid rgba(212, 175, 55, 0.3);
+            padding: 6px 20px; border-radius: 20px; font-size: 0.85rem; color: #ccc;
+            backdrop-filter: blur(4px); transition: all 0.3s;
+        }
+        .status-pill.highlight { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 10px rgba(212,175,55,0.2); }
+
+        /* 牌阵区域 (Top 65%) */
+        #table-area {
+            flex: 1; /* 占据剩余空间的大部分 */
+            position: relative;
+            width: 100%;
+            perspective: 1000px;
+            /* 调试用：border-bottom: 1px solid #333; */
+        }
+
+        /* 插槽 */
+        .slot {
+            position: absolute;
+            width: var(--card-w); height: var(--card-h);
+            border: 1px dashed rgba(255,255,255,0.1); border-radius: 6px;
+            transform: translate(-50%, -50%);
+            display: flex; justify-content: center; align-items: center;
+            font-size: 0.6rem; color: rgba(255,255,255,0.2); text-align: center;
+            transition: all 0.3s;
+        }
+        .slot.active { border-color: var(--gold); box-shadow: 0 0 10px rgba(212,175,55,0.15); color: var(--gold); }
+        
+        /* 魔法阵光效 (中心牌解锁用) */
+        .magic-circle {
+            position: absolute; top: 50%; left: 50%; width: 140px; height: 140px;
+            transform: translate(-50%, -50%); border-radius: 50%;
+            border: 1px dashed var(--gold); opacity: 0; pointer-events: none;
+        }
+        .magic-circle.spin { animation: spin 10s linear infinite; opacity: 0.3; }
+        @keyframes spin { 100% { transform: translate(-50%, -50%) rotate(360deg); } }
+
+        /* 手牌区域 (Bottom Fixed) */
+        #hand-area {
+            height: 180px; /* 固定高度，确保不占太多屏幕 */
+            width: 100%;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            /* 关键：overflow visible 让卡牌可以稍微冒头，但不影响布局 */
+            overflow: visible; 
+            z-index: 100;
+        }
+
+        /* 卡牌通用 */
+        .card {
+            width: var(--card-w); height: var(--card-h);
+            position: absolute; border-radius: 6px; cursor: pointer;
+            transform-style: preserve-3d; box-shadow: -2px 2px 5px rgba(0,0,0,0.5);
+            transition: transform 0.1s ease-out; /* 快速响应 Hover */
+        }
+
+        /* 手牌特有样式 */
+        .card.in-hand {
+            transform-origin: 50% 200%; /* 旋转中心在卡牌下方很远，形成扇形 */
+            bottom: 0; /* 初始贴底 */
+            transition: all 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        
+        /* 手牌 Hover 效果 (手机上点击未松手也有类似效果) */
+        .card.in-hand:hover {
+            z-index: 200 !important; /* 浮到最上层 */
+            transform: translateY(-30px) scale(1.1) !important; /* 保持原旋转角度难做，这里简单上浮 */
+            box-shadow: 0 0 15px var(--gold-glow);
+        }
+        /* 修正：Hover时需要保持原来的旋转角度比较难，我们用JS动态控制更好，这里CSS做简单上浮 */
+
+        .card-face {
+            position: absolute; width: 100%; height: 100%;
+            backface-visibility: hidden; border-radius: 6px; overflow: hidden;
+            border: 1px solid #444;
+        }
+        
+        .back {
+            background: linear-gradient(135deg, #1a1a2e 0%, #301140 100%);
+            display: flex; justify-content: center; align-items: center;
+        }
+        .back::after {
+            content: ''; position: absolute; width: 80%; height: 85%;
+            border: 1px solid rgba(212,175,55,0.3);
+        }
+        .back-symbol { font-size: 1.5rem; color: var(--gold); opacity: 0.8; }
+
+        .front {
+            background: #151515; transform: rotateY(180deg);
+            display: flex; flex-direction: column; align-items: center; text-align: center;
+            border: 1px solid var(--gold);
+        }
+        .card.flipped { transform: rotateY(180deg); }
+
+        .c-emoji { font-size: 2rem; margin-top: 12px; }
+        .c-name { font-size: 0.7rem; color: var(--gold); margin-top: auto; margin-bottom: 5px; font-weight: bold; }
+
+        /* 飞行类 */
+        .flying { z-index: 1000; transition: all 0.6s cubic-bezier(0.25, 1, 0.5, 1); }
+
+        /* === 3. 解读面板 (从底部升起) === */
+        #reading-sheet {
+            position: fixed; bottom: 0; left: 0; width: 100%; height: 75vh;
+            background: rgba(10, 10, 15, 0.98);
+            border-top: 2px solid var(--gold);
+            border-radius: 20px 20px 0 0;
+            transform: translateY(100%); transition: transform 0.4s;
+            z-index: 2000; display: flex; flex-direction: column;
+        }
+        #reading-sheet.active { transform: translateY(0); }
+        
+        .sheet-head { padding: 15px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .sheet-body { flex: 1; overflow-y: auto; padding: 20px; padding-bottom: 50px; }
+        .close-x { font-size: 1.5rem; color: #666; padding: 0 10px; }
+        
+        .res-title { color: var(--gold); font-size: 1.2rem; margin-bottom: 5px; }
+        .res-desc { font-size: 0.95rem; line-height: 1.6; color: #ddd; margin-bottom: 15px; }
+        .res-advice { background: rgba(212,175,55,0.1); padding: 12px; border-left: 2px solid var(--gold); color: #fff; font-style: italic; }
+
+        /* 适配大屏 */
+        @media (min-width: 768px) {
+            :root { --card-w: 80px; --card-h: 130px; }
+            #hand-area { height: 220px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="stars"></div>
+
+    <div id="intro-layer">
+        <div class="intro-content">
+            <div class="title-logo">CELESTIAL HAND</div>
+            <p style="color: #888; font-size: 0.9rem;">命运握在手中</p>
+            <input type="text" id="q-input" class="intro-input" placeholder="在此输入你的问题..." autocomplete="off">
+            <button class="btn-gold" onclick="enterGame()">开始占卜</button>
+        </div>
+    </div>
+
+    <div id="game-container">
+        <div class="hud">
+            <div id="status-bar" class="status-pill">连接宇宙能量...</div>
+        </div>
+
+        <div id="table-area">
+            <div class="magic-circle" id="magic-circle"></div>
+            </div>
+
+        <div id="hand-area">
+            </div>
+    </div>
+
+    <div id="reading-sheet">
+        <div class="sheet-head">
+            <span style="color:var(--gold)">牌面解读</span>
+            <span class="close-x" onclick="closeSheet()">×</span>
+        </div>
+        <div class="sheet-body" id="sheet-content"></div>
+    </div>
+
+    <script>
+        /* --- 数据定义 --- */
+        const cardsDB = [
+            { name: "愚者", el: "风", mean: "冒险与初心", adv: "勇敢迈出第一步，不要回头。", icon: "🤡" },
+            { name: "魔术师", el: "风", mean: "创造与显化", adv: "利用现有资源，现在是行动之时。", icon: "🪄" },
+            { name: "女祭司", el: "水", mean: "直觉与潜意识", adv: "静下心来，答案在直觉中。", icon: "🌙" },
+            { name: "皇后", el: "土", mean: "丰盛与感官", adv: "去享受生活，用温柔化解难题。", icon: "👑" },
+            { name: "皇帝", el: "火", mean: "权威与结构", adv: "建立规则，保持理性与自律。", icon: "🤴" },
+            { name: "教皇", el: "土", mean: "传统与指引", adv: "寻求长辈或专业人士的建议。", icon: "📜" },
+            { name: "恋人", el: "风", mean: "选择与结合", adv: "跟随内心的渴望做出选择。", icon: "💞" },
+            { name: "战车", el: "水", mean: "意志与胜利", adv: "控制好矛盾，勇往直前。", icon: "🛒" },
+            { name: "隐士", el: "土", mean: "探索与内省", adv: "独处片刻，向内寻找答案。", icon: "🕯️" },
+            { name: "命运之轮", el: "火", mean: "机遇与改变", adv: "顺应变化，这是命运的转折。", icon: "🎡" },
+            { name: "正义", el: "风", mean: "公平与真相", adv: "保持客观，不要感情用事。", icon: "⚖️" },
+            { name: "倒吊人", el: "水", mean: "牺牲与新视角", adv: "换个角度看问题，学会等待。", icon: "🦇" },
+            { name: "死神", el: "水", mean: "结束与重生", adv: "彻底放手，才能迎来新生。", icon: "💀" },
+            { name: "节制", el: "火", mean: "平衡与沟通", adv: "寻找中庸之道，保持耐心。", icon: "🏺" },
+            { name: "高塔", el: "火", mean: "剧变与觉醒", adv: "不要修补，让旧的结构彻底崩塌。", icon: "⚡" },
+            { name: "星星", el: "风", mean: "希望与治愈", adv: "保持信念，前景一片光明。", icon: "🌟" },
+            { name: "月亮", el: "水", mean: "不安与幻象", adv: "看清恐惧背后的真相。", icon: "🦞" },
+            { name: "太阳", el: "火", mean: "快乐与成功", adv: "展示真实的自我，保持乐观。", icon: "🌞" },
+            { name: "世界", el: "土", mean: "圆满与完成", adv: "享受这一阶段的完美结局。", icon: "🌍" },
+            { name: "权杖首牌", el: "火", mean: "新的行动机会", adv: "抓住灵感，立刻执行。", icon: "🔥" },
+            { name: "圣杯五", el: "水", mean: "失落与悲伤", adv: "不要只看失去的，珍惜拥有的。", icon: "🍷" },
+            { name: "星币十", el: "土", mean: "富足与传承", adv: "关注家庭与长期的稳定。", icon: "💰" }
+        ];
+
+        const posDefs = [
+            { name: "根源", desc: "过去的影响" },
+            { name: "趋势", desc: "未来的走向" },
+            { name: "现状", desc: "当下的能量" },
+            { name: "建议", desc: "行动的指引" },
+            { name: "环境", desc: "外部的因素" },
+            { name: "愿望", desc: "内心的期待" },
+            { name: "核心", desc: "最终的答案" }
+        ];
+
+        let state = { step: 0, question: "", selection: [], deck: [], unlocked: false };
+
+        /* --- 核心逻辑 --- */
+
+        function enterGame() {
+            const q = document.getElementById('q-input').value.trim();
+            if(!q) return alert("请先输入你的问题");
+            state.question = q;
+            document.getElementById('intro-layer').style.opacity = 0;
+            setTimeout(() => {
+                document.getElementById('intro-layer').style.display = 'none';
+                initTable();
+                dealHand();
+            }, 600);
+        }
+
+        // 1. 布局六芒星 (紧凑版)
+        function initTable() {
+            const area = document.getElementById('table-area');
+            const w = area.clientWidth;
+            const h = area.clientHeight;
+            const cx = w / 2;
+            const cy = h * 0.45; // 稍微靠上，留空间给手牌
+            const r = Math.min(w, h) * 0.30; // 半径适配
+
+            const coords = [
+                { x: cx, y: cy - r }, // 1 Top
+                { x: cx + r * 0.86, y: cy + r * 0.5 }, // 2 BotRight
+                { x: cx - r * 0.86, y: cy + r * 0.5 }, // 3 BotLeft
+                { x: cx, y: cy + r }, // 4 Bot
+                { x: cx - r * 0.86, y: cy - r * 0.5 }, // 5 TopLeft
+                { x: cx + r * 0.86, y: cy - r * 0.5 }, // 6 TopRight
+                { x: cx, y: cy } // 7 Center
+            ];
+
+            coords.forEach((p, i) => {
+                const slot = document.createElement('div');
+                slot.className = 'slot';
+                slot.id = `slot-${i}`;
+                slot.style.left = p.x + 'px';
+                slot.style.top = p.y + 'px';
+                slot.innerHTML = `${posDefs[i].name}<br><span style="font-size:0.5rem;opacity:0.5">${posDefs[i].desc}</span>`;
+                area.appendChild(slot);
+            });
+
+            // 魔法阵定位
+            const mc = document.getElementById('magic-circle');
+            mc.style.left = coords[6].x + 'px';
+            mc.style.top = coords[6].y + 'px';
+        }
+
+        // 2. 发手牌 (Poker Hand Logic)
+        function dealHand() {
+            setStatus("请凭直觉，抽取 7 张牌");
+            state.deck = [...cardsDB].sort(() => Math.random() - 0.5);
+            
+            const handArea = document.getElementById('hand-area');
+            const total = 22;
+            // 关键：扇形算法
+            // 角度范围：-40度 到 40度
+            const maxAngle = 40;
+            const angleStep = (maxAngle * 2) / (total - 1); 
+            
+            for(let i=0; i<total; i++) {
+                const card = document.createElement('div');
+                card.className = 'card in-hand';
+                card.innerHTML = `<div class="card-face back"><div class="back-symbol">✦</div></div>`;
+                
+                // 初始堆叠在中间底部
+                card.style.bottom = "-150px";
+                card.style.left = "50%";
+                card.style.transform = "translate(-50%, 0) rotate(0deg)";
+                card.style.zIndex = i;
+                
+                handArea.appendChild(card);
+
+                // 展开动画
+                setTimeout(() => {
+                    const angle = -maxAngle + (i * angleStep);
+                    // 抬高：中间高，两边低 (y = x^2 抛物线模拟)
+                    const yOffset = Math.abs(angle) * 1.5; 
+                    
+                    card.style.transformOrigin = "50% 400px"; // 旋转轴在屏幕下方很远
+                    card.style.transform = `translate(-50%, ${yOffset}px) rotate(${angle}deg)`;
+                    card.style.bottom = "40px"; // 基础高度
+                    
+                    // 悬停/点击逻辑
+                    card.onclick = () => pickCard(card, i);
+                    
+                    // 简单的JS Hover模拟 (解决CSS transform冲突)
+                    card.onmouseenter = () => {
+                        if(!card.classList.contains('picked')) {
+                            card.style.transform = `translate(-50%, ${yOffset - 30}px) rotate(${angle}deg) scale(1.1)`;
+                            card.style.zIndex = 100;
+                        }
+                    };
+                    card.onmouseleave = () => {
+                        if(!card.classList.contains('picked')) {
+                            card.style.transform = `translate(-50%, ${yOffset}px) rotate(${angle}deg)`;
+                            card.style.zIndex = i;
+                        }
+                    };
+
+                }, i * 20 + 300);
+            }
+            
+            highlightSlot(0);
+        }
+
+        // 3. 选牌飞行 (No Scrolling needed)
+        function pickCard(cardEl, index) {
+            if(state.selection.length >= 7) return;
+            if(cardEl.classList.contains('picked')) return;
+
+            cardEl.classList.add('picked');
+            cardEl.onmouseenter = null; // 移除 hover
+            
+            const slotIdx = state.selection.length;
+            const cardData = state.deck[index];
+            state.selection.push(cardData);
+
+            // 1. 计算起点 (相对于视口)
+            const startRect = cardEl.getBoundingClientRect();
+            
+            // 2. 克隆飞行体
+            const flyer = cardEl.cloneNode(true);
+            document.body.appendChild(flyer);
+            
+            flyer.className = 'card flying'; // 移除 in-hand 类，重置 transform-origin
+            flyer.style.position = 'fixed';
+            flyer.style.left = startRect.left + 'px';
+            flyer.style.top = startRect.top + 'px';
+            flyer.style.transform = cardEl.style.transform; // 继承旋转
+            flyer.style.margin = 0;
+            flyer.style.bottom = 'auto';
+            flyer.style.transformOrigin = "center center";
+
+            // 原牌淡出
+            cardEl.style.opacity = 0;
+            cardEl.style.pointerEvents = 'none';
+
+            // 3. 计算终点
+            const targetSlot = document.getElementById(`slot-${slotIdx}`);
+            const targetRect = targetSlot.getBoundingClientRect();
+            // 居中校正
+            const tx = targetRect.left + (targetRect.width - 60)/2; // 60 is card width
+            const ty = targetRect.top + (targetRect.height - 96)/2;
+
+            // 4. 飞行
+            requestAnimationFrame(() => {
+                flyer.style.left = tx + 'px';
+                flyer.style.top = ty + 'px';
+                flyer.style.transform = "rotate(0deg)"; // 摆正
+            });
+
+            // 5. 落座
+            setTimeout(() => {
+                flyer.remove();
+                createSlotCard(targetSlot, cardData, slotIdx);
+                
+                if(state.selection.length < 7) {
+                    highlightSlot(state.selection.length);
+                } else {
+                    startReadingPhase();
+                }
+            }, 600);
+        }
+
+        function createSlotCard(slot, data, idx) {
+            slot.innerHTML = ''; // 清空虚线框
+            slot.style.border = 'none';
+            
+            const c = document.createElement('div');
+            c.className = 'card';
+            c.style.position = 'relative';
+            c.style.left = 0; c.style.top = 0;
+            c.innerHTML = `
+                <div class="card-face back"><div class="back-symbol">✦</div></div>
+                <div class="card-face front">
+                    <div class="c-emoji">${data.icon}</div>
+                    <div class="c-name">${data.name}</div>
+                </div>
+            `;
+            c.onclick = () => revealCard(c, idx, data);
+            slot.appendChild(c);
+        }
+
+        // 4. 解读阶段
+        function startReadingPhase() {
+            setStatus("牌阵已成。请按顺序翻开，最后揭晓中央核心。");
+            document.getElementById('hand-area').style.opacity = 0.3;
+            document.getElementById('hand-area').style.pointerEvents = 'none';
+        }
+
+        let revealedCount = 0;
+        function revealCard(el, idx, data) {
+            if(el.classList.contains('flipped')) {
+                openSheet(idx, data);
+                return;
+            }
+
+            // 核心锁逻辑
+            if(idx === 6 && revealedCount < 6) {
+                setStatus("🔒 请先解读周围 6 张牌！");
+                el.style.animation = "shake 0.4s";
+                setTimeout(()=>el.style.animation='', 400);
+                return;
+            }
+
+            el.classList.add('flipped');
+            revealedCount++;
+            
+            if(idx !== 6 && revealedCount === 6) {
+                document.getElementById('magic-circle').classList.add('spin');
+                setStatus("🔮 能量汇聚...点击中央揭晓！");
+            }
+
+            openSheet(idx, data);
+        }
+
+        // 5. 生成解读文案
+        function openSheet(idx, data) {
+            const sheet = document.getElementById('reading-sheet');
+            const content = document.getElementById('sheet-content');
+            
+            let html = "";
+            
+            if(idx < 6) {
+                // 普通牌解读
+                html = `
+                    <div style="text-align:center; margin-bottom:20px">
+                        <h2 style="color:var(--gold)">${posDefs[idx].name} · ${data.name}</h2>
+                        <p style="color:#888">${data.el}元素 | ${posDefs[idx].desc}</p>
+                    </div>
+                    <p class="res-desc"><strong>牌面含义：</strong>${data.mean}。这张牌在${posDefs[idx].name}位置，提示你关注这个领域的能量流动。</p>
+                    <div class="res-advice">💡 建议：${data.adv}</div>
+                `;
+            } else {
+                // 核心牌综合解读
+                const root = state.selection[0].name;
+                const advice = state.selection[3].name;
+                html = `
+                    <div style="text-align:center; margin-bottom:20px">
+                        <div style="font-size:3rem">${data.icon}</div>
+                        <h2 style="color:var(--gold)">最终指引 · ${data.name}</h2>
+                    </div>
+                    <p class="res-desc">
+                        针对你的问题："<span style="color:#fff">${state.question}</span>"<br><br>
+                        故事从 <strong>${root}</strong> 开始，虽然你现在正经历挑战，但牌阵建议你参考 <strong>${advice}</strong> 的智慧。
+                    </p>
+                    <p class="res-desc">
+                        最终结果显示为 <strong>${data.name}</strong>：<br>
+                        ${data.mean}。
+                    </p>
+                    <div class="res-advice">
+                        🌟 宇宙的回答：${data.adv}
+                    </div>
+                    <button class="btn-gold" style="margin-top:30px; width:100%" onclick="location.reload()">结束本次占卜</button>
+                `;
+                document.getElementById('magic-circle').style.opacity = 0; // 停止光效
+            }
+
+            content.innerHTML = html;
+            sheet.classList.add('active');
+        }
+
+        function closeSheet() {
+            document.getElementById('reading-sheet').classList.remove('active');
+        }
+
+        function setStatus(msg) {
+            const el = document.getElementById('status-bar');
+            el.classList.remove('highlight');
+            el.style.opacity = 0;
+            setTimeout(()=>{
+                el.innerText = msg;
+                el.style.opacity = 1;
+                el.classList.add('highlight');
+            }, 200);
+        }
+        
+        function highlightSlot(i) {
+            document.querySelectorAll('.slot').forEach(s=>s.classList.remove('active'));
+            const s = document.getElementById(`slot-${i}`);
+            if(s) {
+                s.classList.add('active');
+                setStatus(`请抽取：${posDefs[i].name}`);
+            }
+        }
+
+        // CSS Shake Animation
+        const style = document.createElement('style');
+        style.innerHTML = `@keyframes shake { 0%{transform:translate(0,0)} 25%{transform:translate(-5px,0)} 75%{transform:translate(5px,0)} 100%{transform:translate(0,0)} }`;
+        document.head.appendChild(style);
+
+    </script>
+</body>
+</html>
